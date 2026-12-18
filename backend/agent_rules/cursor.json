@@ -1,0 +1,45 @@
+{
+  "id": "cursor",
+  "displayName": "Cursor Agent",
+  "rules": [
+    {
+      "id": "cursor_approval_menu",
+      "why": "cursor-agent key-bound approval menu in the last lines.",
+      "priority": 890,
+      "region": "text",
+      "withinLastLines": 8,
+      "findLast": "run this command?",
+      "afterAnyContains": [
+        "run (once)",
+        "to allowlist?",
+        "run everything",
+        "skip & tell the agent"
+      ],
+      "state": "NEEDS_YOU",
+      "reason": "Cursor Agent: Approval required"
+    },
+    {
+      "id": "cursor_prompt_busy",
+      "why": "Cursor Agent prompt with active braille spinner.",
+      "priority": 710,
+      "region": "text",
+      "findLast": "cursor agent",
+      "afterAllContains": ["→"],
+      "afterAllRegex": ["[⠁-⣿]"],
+      "state": "WORKING",
+      "reason": "Cursor Agent: Working"
+    },
+    {
+      "id": "cursor_prompt_idle",
+      "why": "Cursor Agent prompt with no spinner when quiet.",
+      "priority": 560,
+      "region": "text",
+      "requiresQuiet": true,
+      "findLast": "cursor agent",
+      "afterAllContains": ["→"],
+      "afterNoneRegex": ["[⠁-⣿]"],
+      "state": "RESTING",
+      "reason": "Cursor Agent: Ready"
+    }
+  ]
+}

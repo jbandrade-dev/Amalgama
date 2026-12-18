@@ -1,0 +1,21 @@
+{
+  "id": "cline",
+  "displayName": "Cline",
+  "rules": [
+    {
+      "id": "cline_composer_ready",
+      "why": "Cline composer box over Plan/Act mode row with no spinner above.",
+      "priority": 560,
+      "region": "text",
+      "requiresQuiet": true,
+      "withinLastLines": 12,
+      "allRegex": [
+        "(?i)❯\\s*(?:what can i do for you\\?|ask anything\\.\\.\\.|plan something\\.\\.\\.)",
+        "(?i)[○●]\\s*plan\\s*[○●]\\s*act\\s*\\(tab\\)"
+      ],
+      "noneRegex": ["[⠁-⣿]"],
+      "state": "RESTING",
+      "reason": "Cline: Ready"
+    }
+  ]
+}

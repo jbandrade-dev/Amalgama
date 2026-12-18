@@ -1,0 +1,5 @@
+# Fake tokens used as fixtures in tests (hex counters, not credentials).
+# One fingerprint per finding: <commit>:<file>:<rule>:<line>
+86944954278e06cfc17cf628139d027fc660ad52:backend/llm_session_env_test.go:generic-api-key:16
+86944954278e06cfc17cf628139d027fc660ad52:server/llm-security.test.mjs:generic-api-key:81
+2f2a7a6cabec16c5b1d6c7def0e2e4f590a9c937:server/llm-budget.test.mjs:generic-api-key:118

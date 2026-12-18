@@ -1,0 +1,65 @@
+{
+  "id": "codex",
+  "displayName": "Codex CLI",
+  "rules": [
+    {
+      "id": "codex_plan_implement_menu",
+      "why": "Plan-mode turn ends in a keyboard-owned confirmation menu.",
+      "priority": 900,
+      "region": "text",
+      "findLast": "implement this plan?",
+      "afterAllRegex": [
+        "no,\\s*stay\\s*in\\s*plan\\s*mode",
+        "enter\\s*select\\s*·\\s*esc\\s*back"
+      ],
+      "state": "NEEDS_YOU",
+      "reason": "Codex: Confirm plan implementation"
+    },
+    {
+      "id": "codex_approval_prompt",
+      "why": "Codex approval prompt waiting for user decision.",
+      "priority": 880,
+      "region": "text",
+      "withinLastLines": 10,
+      "findLast": "codex",
+      "afterAnyContains": [
+        "approve and run",
+        "yes, proceed",
+        "press enter to confirm"
+      ],
+      "state": "NEEDS_YOU",
+      "reason": "Codex: Approval required"
+    },
+    {
+      "id": "codex_provisional_startup",
+      "why": "Codex paints provisional 'model: loading' while daemon starts.",
+      "priority": 720,
+      "region": "text",
+      "findLast": "openai codex",
+      "afterAllRegex": ["model:\\s+loading"],
+      "afterNoneRegex": ["model:\\s+loading[\\s\\S]*·"],
+      "state": "WORKING",
+      "reason": "Codex: Loading model"
+    },
+    {
+      "id": "codex_title_ready",
+      "why": "Explicit Codex ready window title.",
+      "priority": 640,
+      "region": "title",
+      "titleRegex": "(?i)^codex\\s+ready",
+      "state": "RESTING",
+      "reason": "Codex: Ready"
+    },
+    {
+      "id": "codex_header_ready",
+      "why": "Codex startup header with model and directory labels when quiet.",
+      "priority": 550,
+      "region": "text",
+      "requiresQuiet": true,
+      "findLast": "openai codex",
+      "afterAllContains": ["model:", "directory:"],
+      "state": "RESTING",
+      "reason": "Codex: Ready"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+name: release
+
+# A tag v* builds the Windows installer and attaches it to a draft GitHub Release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write # create the draft release and upload assets
+    steps:
+      # Actions are pinned by commit SHA (the tag in the comment).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check tag against package.json version
+        shell: bash
+        run: |
+          pkg="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v${pkg}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version ${pkg}"
+            exit 1
+          fi
+      - name: Install
+        run: npm ci
+      # Signing happens only when the secrets exist; without them the build is unsigned.
+      - name: Build installer
+        run: npm run dist:win
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Set-Location dist-electron
+          $files = Get-ChildItem -File | Where-Object { $_.Name -like 'CanvasInfinity-Setup-*.exe' -or $_.Name -like 'CanvasInfinity-Setup-*.exe.blockmap' -or $_.Name -eq 'latest.yml' }
+          if (-not ($files | Where-Object { $_.Name -like '*.exe' })) { throw 'installer not found' }
+          $lines = $files | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
+          $lines | Set-Content -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+      - name: Draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "${GITHUB_REF_NAME}" --generate-notes \
+            dist-electron/CanvasInfinity-Setup-*.exe \
+            dist-electron/CanvasInfinity-Setup-*.exe.blockmap \
+            dist-electron/latest.yml \
+            dist-electron/SHA256SUMS.txt

@@ -1,0 +1,71 @@
+{
+  "label": "linux-cloud engine-default-build",
+  "date": "2026-12-07T21:11:23.564Z",
+  "host": {
+    "platform": "linux-x64",
+    "cpus": 4,
+    "node": "v22.23.5",
+    "engineOS": "linux"
+  },
+  "params": {
+    "sessions": 50,
+    "rateKb": 1024,
+    "duration": 30,
+    "warmup": 3,
+    "probes": 3,
+    "browser": false,
+    "pid": 4842,
+    "base": "http://127.0.0.1:4841",
+    "genCmd": "default"
+  },
+  "results": {
+    "sessionsRequested": 50,
+    "sessionsOpened": 50,
+    "probesOpened": 3,
+    "sessionCeiling": null,
+    "spawnRateLimitHits": 39,
+    "openPhaseSec": 43.12,
+    "targetKiBps": 1024,
+    "measuredSec": 30,
+    "throughputKiBps": 1095.23,
+    "throughputRatio": 1.07,
+    "wsMessagesPerSec": 1004.22,
+    "lostTicks": 0,
+    "unexpectedDisconnect": false,
+    "closeInfo": null,
+    "unexpectedExits": 0,
+    "probeLatencyMs": {
+      "count": 177,
+      "p50": 10.88,
+      "p95": 18.69,
+      "p99": 24.66,
+      "max": 25.03,
+      "sent": 177,
+      "timeouts": 0
+    },
+    "healthLatencyMs": {
+      "count": 30,
+      "p50": 2.18,
+      "p95": 9.75,
+      "p99": 11.3,
+      "max": 11.3,
+      "errors": 0,
+      "http429": 0
+    },
+    "engineReportedHeapMB": {
+      "max": 17.26,
+      "goroutinesMax": 169
+    },
+    "engineProcess": {
+      "rssMBMax": 36.07,
+      "rssMBMean": 33.11,
+      "cpuPercentMean": 49.47,
+      "cpuPercentMax": 57.08,
+      "fdsMax": 120
+    },
+    "browser": null,
+    "engineSessionsSeen": 53,
+    "errors": [],
+    "sessionsAfterCleanup": 0
+  }
+}

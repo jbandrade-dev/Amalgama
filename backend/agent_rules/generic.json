@@ -1,0 +1,41 @@
+{
+  "id": "generic",
+  "displayName": "Terminal",
+  "rules": [
+    {
+      "id": "generic_confirmation_prompt",
+      "why": "Standard CLI yes/no, confirmation, or interactive selection prompts.",
+      "priority": 400,
+      "region": "text",
+      "withinLastLines": 6,
+      "anyRegex": [
+        "(?i)\\[y/n\\]",
+        "(?i)\\(y/n\\)",
+        "(?i)\\[Y/n\\]",
+        "(?i)\\[y/N\\]",
+        "(?i)press enter to continue",
+        "(?i)press any key",
+        "(?i)waiting for input",
+        "(?i)approve this",
+        "(?i)confirm\\?",
+        "(?i)select an option",
+        "\\?\\s*›"
+      ],
+      "state": "NEEDS_YOU",
+      "reason": "Waiting for confirmation"
+    },
+    {
+      "id": "generic_shell_prompt",
+      "why": "Returned to PowerShell, CMD, Bash, or Zsh prompt.",
+      "priority": 100,
+      "region": "text",
+      "requiresQuiet": true,
+      "withinLastLines": 2,
+      "anyRegex": [
+        "(?m)(PS\\s+[^>]{0,200}>\\s*|[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+:[^$#\\r\\n]{0,200}[$#]\\s*|[A-Z]:\\\\[^>]{0,200}>\\s*|[$#>❯]\\s*)$"
+      ],
+      "state": "RESTING",
+      "reason": "At shell prompt"
+    }
+  ]
+}

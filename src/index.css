@@ -1,0 +1,99 @@
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/core/tailwind-theme.css";
+@import "@xyflow/react/dist/style.css" layer(components);
+@import "@xterm/xterm/css/xterm.css" layer(components);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@layer components {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .react-flow__background {
+    background-color: var(--color-background-page, var(--color-background)) !important;
+  }
+
+  .react-flow__handle {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .react-flow__controls {
+    box-shadow: var(--shadow-md);
+  }
+
+  .canvas-node-shell {
+    background-color: var(--color-background-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-xl, 12px);
+    box-shadow: var(--shadow-lg);
+    transition: border-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  .canvas-node-selected {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 38%, transparent), var(--shadow-lg);
+  }
+
+  @keyframes agent-pulse-warning {
+    0%,
+    100% {
+      border-color: var(--color-warning);
+      box-shadow: 0 0 0 1px var(--color-warning), 0 0 22px color-mix(in srgb, var(--color-warning) 36%, transparent);
+    }
+    50% {
+      border-color: var(--color-warning);
+      box-shadow: 0 0 0 2px var(--color-warning), 0 0 34px color-mix(in srgb, var(--color-warning) 58%, transparent);
+    }
+  }
+
+  @keyframes agent-pulse-working {
+    0%,
+    100% {
+      border-color: var(--color-success);
+      box-shadow: 0 0 18px color-mix(in srgb, var(--color-success) 26%, transparent);
+    }
+    50% {
+      border-color: var(--color-success);
+      box-shadow: 0 0 28px color-mix(in srgb, var(--color-success) 44%, transparent);
+    }
+  }
+
+  .canvas-node-needs-you {
+    animation: agent-pulse-warning 2s infinite ease-in-out;
+  }
+
+  .canvas-node-working {
+    animation: agent-pulse-working 2.4s infinite ease-in-out;
+  }
+
+  .canvas-terminal-surface {
+    background-color: #0b0d13;
+  }
+
+  .xterm {
+    padding: 8px 10px;
+    height: 100%;
+  }
+
+  .xterm-viewport {
+    background-color: transparent !important;
+  }
+
+  .electron-drag {
+    -webkit-app-region: drag;
+  }
+
+  .electron-no-drag {
+    -webkit-app-region: no-drag;
+  }
+}

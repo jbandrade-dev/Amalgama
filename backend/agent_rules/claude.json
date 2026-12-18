@@ -1,0 +1,92 @@
+{
+  "id": "claude",
+  "displayName": "Claude Code",
+  "rules": [
+    {
+      "id": "claude_login_method_menu",
+      "why": "Signed-out Claude prompts for login method before any prompt.",
+      "priority": 900,
+      "region": "text",
+      "findLast": "select login method:",
+      "afterAnyContains": [
+        "claude account with subscription",
+        "anthropic console account"
+      ],
+      "state": "NEEDS_YOU",
+      "reason": "Claude Code: Select login method"
+    },
+    {
+      "id": "claude_theme_picker",
+      "why": "First-run Claude opens syntax theme picker before prompt.",
+      "priority": 900,
+      "region": "text",
+      "findLast": "syntax theme:",
+      "afterAllRegex": ["ctrl\\+t\\s*to\\s*(?:disable|enable)"],
+      "state": "NEEDS_YOU",
+      "reason": "Claude Code: Theme picker waiting"
+    },
+    {
+      "id": "claude_theme_picker_heading",
+      "why": "Theme picker rendered without syntax preview.",
+      "priority": 900,
+      "region": "text",
+      "findLast": "choose the text style that looks best",
+      "afterAllContains": ["dark mode"],
+      "state": "NEEDS_YOU",
+      "reason": "Claude Code: Theme picker waiting"
+    },
+    {
+      "id": "claude_trust_folder",
+      "why": "Workspace trust dialog blocks input until confirmed.",
+      "priority": 880,
+      "region": "text",
+      "findLast": "do you trust the files in this folder",
+      "afterAnyContains": ["yes, proceed", "enter to confirm"],
+      "state": "NEEDS_YOU",
+      "reason": "Claude Code: Confirm folder trust"
+    },
+    {
+      "id": "claude_permission_prompt",
+      "why": "Interactive tool approval menu in Claude Code.",
+      "priority": 870,
+      "region": "text",
+      "withinLastLines": 10,
+      "anyRegex": [
+        "(?i)do you want to proceed",
+        "(?i)yes,? and don't ask again",
+        "(?i)allow once",
+        "(?i)always allow",
+        "(?i)esc to cancel"
+      ],
+      "state": "NEEDS_YOU",
+      "reason": "Claude Code: Approval required"
+    },
+    {
+      "id": "claude_working_title_spinner",
+      "why": "Claude Code prefixes its OSC title with a braille spinner or '. ' while working.",
+      "priority": 700,
+      "region": "title",
+      "titleRegex": "^(?:[⠁-⣿]|\\.\\s)",
+      "state": "WORKING",
+      "reason": "Claude Code: Working"
+    },
+    {
+      "id": "claude_idle_title_glyph",
+      "why": "Claude Code prefixes its OSC title with '✳' at rest.",
+      "priority": 650,
+      "region": "title",
+      "titleRegex": "^✳",
+      "state": "RESTING",
+      "reason": "Claude Code: Ready"
+    },
+    {
+      "id": "claude_idle_title_ascii",
+      "why": "Claude Code ASCII rest title prefix '* '.",
+      "priority": 640,
+      "region": "title",
+      "titleRegex": "^\\* ",
+      "state": "RESTING",
+      "reason": "Claude Code: Ready"
+    }
+  ]
+}

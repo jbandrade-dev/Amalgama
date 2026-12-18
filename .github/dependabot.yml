@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # Os temas exigem a mesma versão exata do core (peer "0.7.x"):
+      # atualizar um pacote sozinho quebra o `npm ci`.
+      astryx:
+        patterns:
+          - "@astryxdesign/*"
+    ignore:
+      # Os tipos acompanham o Node que roda o app (CI em Node 22, Electron 45 em Node 24).
+      # Major novo de @types/node só quando o runtime subir.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

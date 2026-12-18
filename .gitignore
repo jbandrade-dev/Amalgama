@@ -1,0 +1,52 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# Canvas Infinity local runtime state & build artifacts (never commit)
+/backend/canvas-engine.exe
+/backend/*.exe
+.canvas-infinity-boards.json
+.canvas-infinity-boards.json.tmp
+.canvas-infinity-llm.json
+.canvas-infinity-llm.json.tmp
+.canvas-infinity-alerts.json
+.canvas-infinity-alerts.json.tmp*
+.canvas-infinity-vault.json
+.canvas-infinity-vault.json.tmp*
+.canvas-infinity-environments.json
+.canvas-infinity-environments.json.tmp*
+.canvas-infinity-gitguard.json
+.canvas-infinity-gitguard.json.tmp*
+.canvas-infinity-sessions.json
+.canvas-infinity-sessions.json.tmp*
+
+
+# Frontend copied here by scripts/build-go.cjs for go:embed
+/backend/webdist/*
+!/backend/webdist/.placeholder
+# electron-builder output
+/dist-electron
