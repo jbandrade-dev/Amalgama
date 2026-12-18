@@ -26,5 +26,5 @@ if (fs.existsSync(path.join(distDir, 'index.html'))) {
 
 const out = process.argv[2] || 'canvas-engine.exe';
 const ldflags = `-X main.version=${version} -X main.commit=${commit}`;
-const res = spawnSync('go', ['build', '-ldflags', ldflags, '-o', out, '.'], { cwd: backendDir, stdio: 'inherit' });
+const res = spawnSync('go', ['build', '-trimpath', '-ldflags', ldflags, '-o', out, '.'], { cwd: backendDir, stdio: 'inherit' });
 process.exit(res.status === null ? 1 : res.status);

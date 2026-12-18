@@ -1,6 +1,7 @@
 {
   "name": "canvas-infinity",
   "private": true,
+  "license": "MIT",
   "version": "2.0.0",
   "type": "module",
   "main": "electron/main.cjs",
@@ -88,7 +89,7 @@
   "author": "Canvas Infinity",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jbandrade-dev/canvas-infinity.git"
+    "url": "https://github.com/jbandrade-dev/Amalgama.git"
   },
   "build": {
     "appId": "dev.canvasinfinity.app",

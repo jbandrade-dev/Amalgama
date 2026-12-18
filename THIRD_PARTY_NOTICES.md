@@ -93,6 +93,14 @@ SOFTWARE.
 
 ---
 
+## ELK.js (`elkjs`, via `mermaid`)
+
+- **Repository:** https://github.com/kieler/elkjs
+- **License:** Eclipse Public License 2.0 (EPL-2.0), com GPL-3.0-or-later como alternativa secundária
+- **Usage:** Layout de diagramas do Mermaid, incluído no bundle da interface (`dist/assets/elk-*.js`). Usado sem modificação; o código-fonte está no repositório acima.
+
+---
+
 ## Clean-Room & Protocol Inspirations (Wave 2)
 
 - **Programmable Canvas MCP (`backend/canvas_mcp.go`, `server/canvas-mcp-stdio.mjs`):** Clean-room MCP Streamable HTTP & stdio bridge implementation inspired by architectural concepts from `3xpyth0n/ideon` (AGPL-3.0 — zero code copied).

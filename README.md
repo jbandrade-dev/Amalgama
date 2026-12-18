@@ -167,4 +167,5 @@ O que NÃO garante:
 
 - [RECOVERY.md](RECOVERY.md): o que fazer quando algo dá errado.
 - [AGENTS.md](AGENTS.md): regras para agentes de IA neste repositório.
+- [LICENSE](LICENSE): licença MIT do projeto.
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): licenças de terceiros.

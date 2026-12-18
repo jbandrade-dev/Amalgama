@@ -1,0 +1,22 @@
+# Gitleaks: regras padrão + exceções para as credenciais FALSAS usadas nos testes.
+# Cada regex abaixo casa só com um valor de teste conhecido (contador hex, "sk-proj-secret-…").
+# Não adicione caminhos inteiros aqui: um segredo real num arquivo de teste ainda deve falhar.
+title = "canvas-infinity"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fixtures falsas dos testes"
+regexTarget = "secret"
+regexes = [
+  '''^ghp_1234567890abcdef1234567890abcdef1234$''',
+  '''^sk-proj-secret-abcdef1234$''',
+  '''^sk-primary-1234$''',
+  '''^key-test-1234567890$''',
+  '''^ultra_sensitive_db_pw_999$''',
+  '''^0123456789abcdef0123456789abcdef$''',
+  '''^11223344556677889900aabbccddeeff$''',
+  '''^abcdef0123456789abcdef0123456789$''',
+  '''^fedcba9876543210fedcba9876543210$''',
+]
