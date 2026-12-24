@@ -36,12 +36,12 @@
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
-    "@astryxdesign/cli": "0.7.18",
-    "@astryxdesign/core": "0.7.18",
-    "@astryxdesign/theme-gothic": "0.7.18",
-    "@astryxdesign/theme-matcha": "0.7.18",
-    "@astryxdesign/theme-neutral": "0.7.18",
-    "@astryxdesign/theme-stone": "0.7.18",
+    "@astryxdesign/cli": "0.7.31",
+    "@astryxdesign/core": "0.7.31",
+    "@astryxdesign/theme-gothic": "0.7.31",
+    "@astryxdesign/theme-matcha": "0.7.31",
+    "@astryxdesign/theme-neutral": "0.7.31",
+    "@astryxdesign/theme-stone": "0.7.31",
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-markdown": "^6.5.3",
