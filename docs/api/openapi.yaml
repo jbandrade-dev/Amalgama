@@ -1,0 +1,2222 @@
+openapi: 3.1.0
+info:
+  title: Canvas Infinity engine API
+  version: 2.0.0
+  description: |
+    HTTP API of the Go engine (`backend/`), listening on `127.0.0.1:${PTY_PORT}` (default 4578).
+    The route list mirrors `NewMux()` in `backend/main.go`; `backend/api_contract_test.go` fails when
+    they diverge. The WebSocket messages on `/ws` are described in `ws-protocol.schema.json`.
+
+    Conventions
+    - Errors raised by handlers use `{"error": string, "code": string}` (see `ApiError`). Auth, host,
+      origin and method failures come from `http.Error` and are `text/plain`. Some 429 answers carry
+      only `error` (see `RateLimitError`).
+    - Every response carries `X-Request-Id`. A client may send its own (`^[A-Za-z0-9_-]{8,64}$`);
+      otherwise the engine makes one. Logs and audit entries use the same id.
+    - Requests must have a loopback `Host`, an allowed (or absent) `Origin` and must not send
+      `Sec-Fetch-Site: cross-site`; otherwise 403 `text/plain`.
+    - `x-auth` on each path says which credential the route takes: `none`, `ui` (UI token only),
+      `agent` (UI token or the restricted agent token) or `gateway` (checked by the LLM gateway).
+    - The static frontend served on `/` when `dist/` exists is not part of this contract.
+servers:
+  - url: http://127.0.0.1:4578
+    description: Default engine address (PTY_PORT, PTY_HOST).
+tags:
+  - name: core
+  - name: workspace
+  - name: git
+  - name: boards
+  - name: hooks
+  - name: alerts
+  - name: desktop
+  - name: mcp
+  - name: acp
+  - name: browser
+  - name: isolation
+  - name: sessions
+  - name: vault
+  - name: backups
+  - name: llm
+  - name: client
+security:
+  - UiTokenHeader: []
+  - UiBearer: []
+paths:
+  /health:
+    x-auth: none
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [core]
+      operationId: getHealth
+      summary: Liveness and engine stats (alias of /api/health).
+      security: []
+      responses:
+        '200':
+          description: Engine is up.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Health'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/health:
+    x-auth: none
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [core]
+      operationId: getApiHealth
+      summary: Liveness and engine stats.
+      security: []
+      responses:
+        '200':
+          description: Engine is up.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Health'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/bootstrap:
+    x-auth: none
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [core]
+      operationId: getBootstrap
+      summary: Initial state for the UI (system info, git status, saved boards, live sessions).
+      description: |
+        `token` is present only when the engine generated the UI token itself (not `CANVAS_UI_TOKEN`)
+        and the request has `Sec-Fetch-Site: same-origin` with an allowed origin.
+      security: []
+      parameters:
+        - name: cwd
+          in: query
+          description: Directory to inspect for git status. Defaults to the engine root.
+          schema: {type: string}
+      responses:
+        '200':
+          description: Bootstrap payload.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Bootstrap'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/fs/browse:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [workspace]
+      operationId: browseDirectory
+      summary: List sub-directories of a path (folder picker).
+      parameters:
+        - name: path
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Directory listing.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BrowseResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/fs/file:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [workspace]
+      operationId: readWorkspaceFile
+      summary: Read a text file inside the workspace root.
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: File content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceFilePayload'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    put:
+      tags: [workspace]
+      operationId: writeWorkspaceFile
+      summary: Write a text file inside the workspace root (POST is an alias).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorkspaceFileWrite'}
+      responses:
+        '200':
+          description: File written.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceFilePayload'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [workspace]
+      operationId: writeWorkspaceFilePost
+      summary: Alias of PUT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorkspaceFileWrite'}
+      responses:
+        '200':
+          description: File written.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceFilePayload'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/git/status:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [git]
+      operationId: getGitStatus
+      summary: Git status of a directory (not an error when it is not a repo).
+      parameters:
+        - name: path
+          in: query
+          description: Defaults to the engine root.
+          schema: {type: string}
+      responses:
+        '200':
+          description: Repo status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitRepoStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/git/worktrees:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [git]
+      operationId: createWorktree
+      summary: Create a git worktree.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorktreeCreateRequest'}
+      responses:
+        '200':
+          description: Worktree created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitWorktreeInfo'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    delete:
+      tags: [git]
+      operationId: removeWorktree
+      summary: Remove a git worktree.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorktreeRemoveRequest'}
+      responses:
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/git/guard:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [git]
+      operationId: getGitGuardConfig
+      summary: Git push guard configuration, grants and audit log.
+      responses:
+        '200':
+          description: Config.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitGuardConfig'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags: [git]
+      operationId: updateGitGuardConfig
+      summary: Update the guard configuration (POST is an alias).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GitGuardConfig'}
+      responses:
+        '200':
+          description: Saved config.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitGuardConfig'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [git]
+      operationId: updateGitGuardConfigPost
+      summary: Alias of PUT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GitGuardConfig'}
+      responses:
+        '200':
+          description: Saved config.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitGuardConfig'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/git/guard/evaluate:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [git]
+      operationId: evaluateGitPush
+      summary: Evaluate a push against the guard rules (always 200; read `allowed`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GitPushEvalRequest'}
+      responses:
+        '200':
+          description: Decision.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitGuardDecision'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/git/guard/approve:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [git]
+      operationId: approveGitPush
+      summary: Grant a one-time push approval for a protected branch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                branch: {type: string}
+                reason: {type: string}
+                ttlSec: {type: integer}
+      responses:
+        '200':
+          description: Grant created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grant]
+                properties:
+                  grant: {$ref: '#/components/schemas/GitGuardGrant'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/git/guard/install-hook:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [git]
+      operationId: installGitGuardHook
+      summary: Install the pre-push hook in a repository. An empty body is accepted.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                repoDir: {type: string}
+                force: {type: boolean}
+      responses:
+        '200':
+          description: Hook installed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, hookPath]
+                properties:
+                  ok: {type: boolean}
+                  hookPath: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/boards:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [boards]
+      operationId: getBoardsState
+      summary: Saved boards state (opaque JSON owned by the frontend).
+      responses:
+        '200':
+          description: State; `savedState` is null when nothing was saved yet.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BoardsStateResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags: [boards]
+      operationId: saveBoardsState
+      summary: Replace the saved state (POST is an alias). The body must have a `boards` array.
+      parameters:
+        - $ref: '#/components/parameters/AllowEmpty'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BoardsEnvelope'}
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/Internal'}
+    post:
+      tags: [boards]
+      operationId: saveBoardsStatePost
+      summary: Alias of PUT.
+      parameters:
+        - $ref: '#/components/parameters/AllowEmpty'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BoardsEnvelope'}
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/boards/export:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [boards]
+      operationId: exportBoards
+      summary: Download the saved state as a JSON attachment.
+      responses:
+        '200':
+          description: Attachment `canvas-boards-YYYYMMDD.json`.
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BoardsStateResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/boards/import:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [boards]
+      operationId: importBoards
+      summary: Import boards from an export file or a bare envelope (max 2 MB).
+      parameters:
+        - $ref: '#/components/parameters/AllowEmpty'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/BoardsStateResponse'
+                - $ref: '#/components/schemas/BoardsEnvelope'
+      responses:
+        '200':
+          description: Imported.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/hooks/status:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [hooks]
+      operationId: getHooksStatus
+      summary: Which agent CLIs have the Canvas hook installed.
+      responses:
+        '200':
+          description: Status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HooksStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/hooks/install:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [hooks]
+      operationId: installAgentHook
+      summary: Install the hook into an agent CLI config.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                agent: {type: string}
+      responses:
+        '200':
+          description: Updated status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HooksStatus'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/hooks/{agent}:
+    x-auth: agent
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - name: agent
+        in: path
+        required: true
+        description: Agent id such as `claude` or `codex`. `status` and `install` are taken by the routes above.
+        schema: {type: string}
+    post:
+      tags: [hooks]
+      operationId: postAgentHookEvent
+      summary: Agent hook event (called by `canvas-engine hook`). Takes the agent token too.
+      description: |
+        The terminal session is identified by the `X-Canvas-Session-Id` header or `session_id` in the body.
+        Events that do not map to a state answer `{ok: true, ignored: true}`.
+      security:
+        - UiTokenHeader: []
+        - UiBearer: []
+        - AgentBearer: []
+      parameters:
+        - name: X-Canvas-Session-Id
+          in: header
+          schema: {type: string}
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/HookEventPayload'}
+      responses:
+        '200':
+          description: Processed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HookEventResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/alerts/ntfy:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [alerts]
+      operationId: getNtfyConfig
+      summary: ntfy push settings (token is never returned; see `hasToken`).
+      responses:
+        '200':
+          description: Config.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NtfyConfig'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags: [alerts]
+      operationId: updateNtfyConfig
+      summary: Update ntfy settings (POST is an alias).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NtfyConfig'}
+      responses:
+        '200':
+          description: Saved (redacted).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NtfyConfig'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [alerts]
+      operationId: updateNtfyConfigPost
+      summary: Alias of PUT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NtfyConfig'}
+      responses:
+        '200':
+          description: Saved (redacted).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NtfyConfig'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/alerts/ntfy/test:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [alerts]
+      operationId: testNtfy
+      summary: Send a test notification. Optional body overrides the saved config. Always 200; read `ok`.
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NtfyConfig'}
+      responses:
+        '200':
+          description: Result.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NtfyTestResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/windows:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [desktop]
+      operationId: listDesktopWindows
+      summary: Top-level desktop windows (Windows only; empty list elsewhere).
+      responses:
+        '200':
+          description: Windows.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [windows]
+                properties:
+                  windows:
+                    type: array
+                    items: {$ref: '#/components/schemas/DesktopWindowInfo'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/windows/{hwnd}/thumbnail:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - $ref: '#/components/parameters/Hwnd'
+    get:
+      tags: [desktop]
+      operationId: getWindowThumbnail
+      summary: JPEG thumbnail of a window (max width 640).
+      responses:
+        '200':
+          description: JPEG image.
+          headers:
+            X-Window-Minimized:
+              schema: {type: string, enum: ['false']}
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '204':
+          description: Window is minimized; no image.
+          headers:
+            X-Window-Minimized:
+              schema: {type: string, enum: ['true']}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/windows/{hwnd}/focus:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - $ref: '#/components/parameters/Hwnd'
+    post:
+      tags: [desktop]
+      operationId: focusWindow
+      summary: Bring a window to the foreground.
+      responses:
+        '200':
+          description: Focused.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /mcp:
+    x-auth: agent
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [mcp]
+      operationId: postMcp
+      summary: Canvas MCP server (JSON-RPC 2.0 over HTTP). Takes the agent token too.
+      description: |
+        Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications and requests without an
+        id answer 202 with no body. JSON-RPC errors come as 200 with an `error` member, except a parse
+        error, which is 400.
+      security:
+        - UiTokenHeader: []
+        - UiBearer: []
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/JsonRpcRequest'}
+      responses:
+        '200':
+          description: JSON-RPC response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JsonRpcResponse'}
+        '202':
+          description: Notification accepted.
+        '400':
+          description: Parse error (JSON-RPC code -32700).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JsonRpcResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/mcp/config:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [mcp]
+      operationId: getMcpConfig
+      summary: Endpoint, tool list and a client config snippet for the Canvas MCP server.
+      responses:
+        '200':
+          description: Summary.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/McpConfig'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/acp/adapters:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [acp]
+      operationId: listAcpAdapters
+      summary: Known ACP agent adapters and whether they are installed.
+      responses:
+        '200':
+          description: Adapters.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [adapters]
+                properties:
+                  adapters:
+                    type: array
+                    items: {$ref: '#/components/schemas/ACPAdapterInfo'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/acp/sessions:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [acp]
+      operationId: listAcpSessions
+      summary: Live ACP sessions.
+      responses:
+        '200':
+          description: Sessions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions]
+                properties:
+                  sessions:
+                    type: array
+                    items: {$ref: '#/components/schemas/ACPSessionSnapshot'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [acp]
+      operationId: startAcpSession
+      summary: Start an ACP adapter process and open a session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StartACPSessionRequest'}
+      responses:
+        '200':
+          description: Session started.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session]
+                properties:
+                  session: {$ref: '#/components/schemas/ACPSessionSnapshot'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+  /api/acp/sessions/{id}:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - $ref: '#/components/parameters/AcpSessionId'
+    delete:
+      tags: [acp]
+      operationId: closeAcpSession
+      summary: Close a session (idempotent, unknown ids also answer ok).
+      responses:
+        '200':
+          description: Closed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/acp/sessions/{id}/prompt:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - $ref: '#/components/parameters/AcpSessionId'
+    post:
+      tags: [acp]
+      operationId: sendAcpPrompt
+      summary: Send a prompt turn to the agent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt: {type: string}
+      responses:
+        '200':
+          description: Turn started.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, session]
+                properties:
+                  ok: {type: boolean}
+                  session: {$ref: '#/components/schemas/ACPSessionSnapshot'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/acp/sessions/{id}/cancel:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - $ref: '#/components/parameters/AcpSessionId'
+    post:
+      tags: [acp]
+      operationId: cancelAcpTurn
+      summary: Cancel the running turn.
+      responses:
+        '200':
+          description: Cancelled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/acp/sessions/{id}/permission:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - $ref: '#/components/parameters/AcpSessionId'
+    post:
+      tags: [acp]
+      operationId: respondAcpPermission
+      summary: Answer a pending permission request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                permissionId: {type: string}
+                optionId: {type: string}
+                approved: {type: boolean}
+      responses:
+        '200':
+          description: Delivered.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409':
+          description: "No such pending request. Body is {ok: false, reason}, not the ApiError envelope."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, reason]
+                properties:
+                  ok: {type: boolean, const: false}
+                  reason: {type: string}
+  /api/browser/status:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [browser]
+      operationId: getBrowserStatus
+      summary: Availability of the agent-browser CLI and the in-app bridge.
+      responses:
+        '200':
+          description: Status (shape is produced by the bridge and is not pinned here).
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/browser/action:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [browser]
+      operationId: runBrowserAction
+      summary: Run a browser action against a loopback URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BrowserActionRequest'}
+      responses:
+        '200':
+          description: Result.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BrowserActionResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+  /api/isolation/runtimes:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [isolation]
+      operationId: listIsolationRuntimes
+      summary: Detected sandbox runtimes.
+      responses:
+        '200':
+          description: Runtimes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runtimes]
+                properties:
+                  runtimes:
+                    type: array
+                    items: {$ref: '#/components/schemas/IsolationRuntimeInfo'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/isolation/profiles:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [isolation]
+      operationId: listIsolationProfiles
+      summary: Isolation profiles.
+      responses:
+        '200':
+          description: Profiles.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profiles]
+                properties:
+                  profiles:
+                    type: array
+                    items: {$ref: '#/components/schemas/IsolationProfile'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [isolation]
+      operationId: upsertIsolationProfile
+      summary: Create or update a profile (PUT is an alias).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IsolationProfile'}
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profile]
+                properties:
+                  profile: {$ref: '#/components/schemas/IsolationProfile'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags: [isolation]
+      operationId: upsertIsolationProfilePut
+      summary: Alias of POST.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IsolationProfile'}
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profile]
+                properties:
+                  profile: {$ref: '#/components/schemas/IsolationProfile'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    delete:
+      tags: [isolation]
+      operationId: deleteIsolationProfile
+      summary: Delete a profile; the id comes from `?id=` or a JSON body.
+      parameters:
+        - name: id
+          in: query
+          schema: {type: string}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: {type: string}
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/sessions/ledger:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [sessions]
+      operationId: listSessionLedger
+      summary: Session records with their checkpoints.
+      responses:
+        '200':
+          description: Records.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [records]
+                properties:
+                  records:
+                    type: array
+                    items: {$ref: '#/components/schemas/SessionRecord'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/sessions/ledger/checkpoint:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [sessions]
+      operationId: createSessionCheckpoint
+      summary: Save a checkpoint for a session (creates the record when needed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CheckpointRequest'}
+      responses:
+        '200':
+          description: Checkpoint saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [record, checkpoint]
+                properties:
+                  record: {$ref: '#/components/schemas/SessionRecord'}
+                  checkpoint: {$ref: '#/components/schemas/SessionCheckpoint'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/sessions/ledger/{id}:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - $ref: '#/components/parameters/LedgerRecordId'
+    delete:
+      tags: [sessions]
+      operationId: deleteSessionRecord
+      summary: Delete a record.
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/sessions/ledger/{id}/fork:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - $ref: '#/components/parameters/LedgerRecordId'
+    post:
+      tags: [sessions]
+      operationId: forkSessionRecord
+      summary: Fork a record (optionally from a checkpoint, optionally into a new worktree).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ForkSessionRequest'}
+      responses:
+        '200':
+          description: Child record.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [record]
+                properties:
+                  record: {$ref: '#/components/schemas/SessionRecord'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/vault/config:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [vault]
+      operationId: getVaultConfig
+      summary: OpenBao vault settings (token is never returned; see `hasToken`).
+      responses:
+        '200':
+          description: Config.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpenBaoConfig'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags: [vault]
+      operationId: updateVaultConfig
+      summary: Update vault settings (POST is an alias).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OpenBaoConfig'}
+      responses:
+        '200':
+          description: Saved (redacted).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpenBaoConfig'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [vault]
+      operationId: updateVaultConfigPost
+      summary: Alias of PUT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OpenBaoConfig'}
+      responses:
+        '200':
+          description: Saved (redacted).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpenBaoConfig'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/vault/test:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [vault]
+      operationId: testVault
+      summary: Test the vault connection. An override body is used only when it has `address`. Always 200; read `ok`.
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OpenBaoConfig'}
+      responses:
+        '200':
+          description: Result.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpenBaoTestResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/llm/{path}:
+    x-auth: gateway
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - $ref: '#/components/parameters/ProxyPath'
+    get:
+      tags: [llm]
+      operationId: llmProxyGet
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses come from the gateway.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+    post:
+      tags: [llm]
+      operationId: llmProxyPost
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses are the gateway.s.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+    put:
+      tags: [llm]
+      operationId: llmProxyPut
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses are the gateway.s.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+    delete:
+      tags: [llm]
+      operationId: llmProxyDelete
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses are the gateway.s.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+  /v1/{path}:
+    x-auth: gateway
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - $ref: '#/components/parameters/ProxyPath'
+    get:
+      tags: [llm]
+      operationId: llmV1Get
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses are the gateway.s.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+    post:
+      tags: [llm]
+      operationId: llmV1Post
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses are the gateway.s.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+    put:
+      tags: [llm]
+      operationId: llmV1Put
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses are the gateway.s.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+    delete:
+      tags: [llm]
+      operationId: llmV1Delete
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses are the gateway.s.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+  /v1beta/{path}:
+    x-auth: gateway
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+      - $ref: '#/components/parameters/ProxyPath'
+    get:
+      tags: [llm]
+      operationId: llmV1betaGet
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses are the gateway.s.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+    post:
+      tags: [llm]
+      operationId: llmV1betaPost
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses are the gateway.s.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+    put:
+      tags: [llm]
+      operationId: llmV1betaPut
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses are the gateway.s.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+    delete:
+      tags: [llm]
+      operationId: llmV1betaDelete
+      summary: Reverse proxy to the Node LLM gateway (any method, any sub-path). Responses are the gateway.s.
+      security: []
+      responses:
+        '200':
+          description: Gateway response (may stream).
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/GatewayUnavailable'}
+  /ws:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [core]
+      operationId: connectWebSocket
+      summary: WebSocket upgrade. Messages are described in ws-protocol.schema.json.
+      description: |
+        Browsers cannot set headers on a WebSocket, so this route (and only this one) also accepts the
+        UI token as `?token=`. The first server message is always `init`.
+      security:
+        - UiTokenHeader: []
+        - UiBearer: []
+        - UiTokenQuery: []
+      parameters:
+        - name: token
+          in: query
+          schema: {type: string}
+      responses:
+        '101':
+          description: Switching protocols.
+        '400':
+          description: Not a WebSocket upgrade request.
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/client-errors:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [client]
+      operationId: reportClientError
+      summary: Frontend error report (logged by the engine; max 30 per minute).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClientErrorReport'}
+      responses:
+        '204':
+          description: Logged.
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/backups:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    get:
+      tags: [backups]
+      operationId: listBackups
+      summary: Backups of the data directory.
+      responses:
+        '200':
+          description: Backups and restore state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BackupList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [backups]
+      operationId: createBackup
+      summary: Create a backup now.
+      responses:
+        '200':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [backup]
+                properties:
+                  backup: {$ref: '#/components/schemas/BackupInfo'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/backups/restore:
+    x-auth: ui
+    parameters:
+      - $ref: '#/components/parameters/XRequestId'
+    post:
+      tags: [backups]
+      operationId: scheduleBackupRestore
+      summary: Schedule a restore for the next engine start (a safety backup is made first).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string}
+      responses:
+        '200':
+          description: Scheduled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BackupRestoreScheduled'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+    delete:
+      tags: [backups]
+      operationId: cancelBackupRestore
+      summary: Cancel a scheduled restore.
+      responses:
+        '200':
+          description: Cancelled (or nothing was pending).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, cancelled]
+                properties:
+                  ok: {type: boolean}
+                  cancelled: {type: boolean}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+components:
+  securitySchemes:
+    UiTokenHeader:
+      type: apiKey
+      in: header
+      name: X-Session-Token
+      description: Full UI token (from `CANVAS_UI_TOKEN` or `/api/bootstrap`).
+    UiBearer:
+      type: http
+      scheme: bearer
+      description: "Same UI token as `Authorization: Bearer <token>`."
+    AgentBearer:
+      type: http
+      scheme: bearer
+      description: |
+        Restricted agent token (`CANVAS_HOOK_TOKEN` inside Canvas terminals); valid only on `x-auth: agent`
+        routes. It may also be sent in `X-Session-Token`.
+    UiTokenQuery:
+      type: apiKey
+      in: query
+      name: token
+      description: Only on `/ws`.
+  parameters:
+    XRequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: "Optional client request id (`^[A-Za-z0-9_-]{8,64}$`); echoed in the response."
+      schema: {type: string, pattern: '^[A-Za-z0-9_-]{8,64}$'}
+    AllowEmpty:
+      name: allowEmpty
+      in: query
+      description: Set to `1` to allow replacing saved boards with an empty list.
+      schema: {type: string, enum: ['1']}
+    Hwnd:
+      name: hwnd
+      in: path
+      required: true
+      description: Window handle as a decimal string (from `/api/windows`).
+      schema: {type: string}
+    AcpSessionId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string}
+    LedgerRecordId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string}
+    ProxyPath:
+      name: path
+      in: path
+      required: true
+      description: Remaining path; it may contain slashes.
+      schema: {type: string}
+  headers:
+    XRequestId:
+      description: Request id assigned (or echoed) by the engine.
+      schema: {type: string}
+  responses:
+    BadRequest:
+      description: Invalid input (`code` is `invalid_input`).
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    NotFound:
+      description: Not found (`code` is `not_found`).
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Internal:
+      description: Unexpected failure (`code` is `internal`; the text is always "internal error").
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    BadGateway:
+      description: A child process or CLI failed (`code` is `upstream_failed`).
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    RateLimited:
+      description: Rate limited. Body has `error` but no `code`.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RateLimitError'}
+    GatewayUnavailable:
+      description: "Gateway unavailable. Body is `{error}` without `code`."
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RateLimitError'}
+    Unauthorized:
+      description: Missing or wrong token. Plain text "Unauthorized session token".
+      content:
+        text/plain:
+          schema: {type: string}
+    Forbidden:
+      description: Bad Host, Origin or Sec-Fetch-Site. Plain text.
+      content:
+        text/plain:
+          schema: {type: string}
+  schemas:
+    ApiError:
+      type: object
+      required: [error, code]
+      properties:
+        error: {type: string}
+        code:
+          type: string
+          enum: [invalid_input, not_found, conflict, upstream_failed, internal]
+    RateLimitError:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+    OkResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok: {type: boolean}
+    GatewayStatus:
+      type: object
+      required: [running, unavailable, restarts]
+      properties:
+        running: {type: boolean}
+        unavailable: {type: boolean}
+        reason: {type: string}
+        restarts: {type: integer}
+        lastExitError: {type: string}
+        lastStartAt: {type: string}
+    Health:
+      type: object
+      required: [status, engine, goVersion, sessions, goroutines, heapAllocMB, uptimeMillis, version, commit, llmGateway]
+      properties:
+        status: {type: string, const: ok}
+        engine: {type: string}
+        goVersion: {type: string}
+        sessions: {type: integer}
+        goroutines: {type: integer}
+        heapAllocMB: {type: number}
+        uptimeMillis: {type: integer}
+        version: {type: string}
+        commit: {type: string}
+        llmGateway: {$ref: '#/components/schemas/GatewayStatus'}
+        nonce:
+          type: string
+          description: Echo of CANVAS_ENGINE_NONCE, present only when the launcher set it (8 to 64 chars of A-Z a-z 0-9 _ -). Lets the desktop shell confirm it reached the engine it started.
+    ShellInfo:
+      type: object
+      required: [id, label, available]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        available: {type: boolean}
+    ToolInfo:
+      type: object
+      required: [id, label, command, available]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        command: {type: string}
+        available: {type: boolean}
+    SystemInfo:
+      type: object
+      required: [os, arch, goVersion, cpus, defaultCwd, shells, tools, startedAt]
+      properties:
+        os: {type: string}
+        arch: {type: string}
+        goVersion: {type: string}
+        cpus: {type: integer}
+        defaultCwd: {type: string}
+        shells:
+          type: array
+          items: {$ref: '#/components/schemas/ShellInfo'}
+        tools:
+          type: array
+          items: {$ref: '#/components/schemas/ToolInfo'}
+        startedAt: {type: integer, description: Unix milliseconds.}
+    WorktreeSetupResult:
+      type: object
+      required: [hookRan, hookSuccess]
+      properties:
+        copiedFiles:
+          type: array
+          items: {type: string}
+        hookRan: {type: boolean}
+        hookScript: {type: string}
+        hookSuccess: {type: boolean}
+        hookOutput: {type: string}
+        hookError: {type: string}
+    GitWorktreeInfo:
+      type: object
+      required: [path, head, branch, bare]
+      properties:
+        path: {type: string}
+        head: {type: string}
+        branch: {type: string}
+        bare: {type: boolean}
+        setup: {$ref: '#/components/schemas/WorktreeSetupResult'}
+    GitRepoStatus:
+      type: object
+      required: [path, isGitRepo, branch, dirtyFiles, hasSetupHook]
+      properties:
+        path: {type: string}
+        isGitRepo: {type: boolean}
+        branch: {type: string}
+        dirtyFiles: {type: integer}
+        worktrees:
+          type: array
+          items: {$ref: '#/components/schemas/GitWorktreeInfo'}
+        hasSetupHook: {type: boolean}
+        setupHookPath: {type: string}
+        localEnvFiles:
+          type: array
+          items: {type: string}
+    AdvertisedUrl:
+      type: object
+      required: [url, port]
+      properties:
+        url: {type: string}
+        port: {type: integer}
+    SessionSnapshot:
+      type: object
+      description: A terminal session as sent by the engine (`init`, `spawned`, bootstrap).
+      required: [id, incarnationId, shell, cwd, state, stateReason, lifecycle, evidenceSource, evidenceUpdatedAt, lastOutputAt, envInjected, pid, createdAt, bytesProcessed]
+      properties:
+        id: {type: string}
+        incarnationId: {type: string}
+        created: {type: boolean}
+        shell: {type: string}
+        cwd: {type: string}
+        state:
+          type: string
+          description: Known values include WORKING, RESTING, NEEDS_YOU, EXITED.
+        stateReason: {type: string}
+        lifecycle: {type: string, enum: [running, exited]}
+        evidenceSource: {type: string}
+        evidenceUpdatedAt: {type: integer}
+        lastOutputAt: {type: integer}
+        attentionId: {type: string}
+        title: {type: string}
+        agent: {type: string}
+        llmRoute: {type: string}
+        envInjected: {type: boolean}
+        isolationProfileId: {type: string}
+        vaultSecretsInjected: {type: integer}
+        advertisedUrls:
+          type: array
+          items: {$ref: '#/components/schemas/AdvertisedUrl'}
+        pid: {type: integer}
+        history: {type: string, description: "Recent output; present on attach."}
+        lastLines:
+          type: [array, 'null']
+          description: "Null (not an empty array) before the terminal printed a line."
+          items: {type: string}
+        createdAt: {type: integer}
+        bytesProcessed: {type: integer}
+    BoardsEnvelope:
+      type: object
+      description: Frontend-owned state. Only `boards` is validated by the engine.
+      required: [boards]
+      properties:
+        boards:
+          type: array
+          items: {}
+      additionalProperties: true
+    BoardsStateResponse:
+      type: object
+      required: [savedState]
+      properties:
+        savedState:
+          oneOf:
+            - $ref: '#/components/schemas/BoardsEnvelope'
+            - type: 'null'
+    Bootstrap:
+      type: object
+      required: [system, git, savedState, activeSessions]
+      properties:
+        system: {$ref: '#/components/schemas/SystemInfo'}
+        git: {$ref: '#/components/schemas/GitRepoStatus'}
+        savedState:
+          oneOf:
+            - $ref: '#/components/schemas/BoardsEnvelope'
+            - type: 'null'
+        activeSessions:
+          type: array
+          items: {$ref: '#/components/schemas/SessionSnapshot'}
+        token:
+          type: string
+          description: UI token; only when the engine generated it and the request is same-origin.
+    DirEntryItem:
+      type: object
+      required: [name, path, isGitRepo]
+      properties:
+        name: {type: string}
+        path: {type: string}
+        isGitRepo: {type: boolean}
+    BrowseResponse:
+      type: object
+      required: [currentPath, parentPath, directories, isGitRepo]
+      properties:
+        currentPath: {type: string}
+        parentPath: {type: string}
+        drives:
+          type: [array, 'null']
+          description: "Windows drive roots; null (not []) elsewhere."
+          items: {type: string}
+        directories:
+          type: array
+          items: {$ref: '#/components/schemas/DirEntryItem'}
+        isGitRepo: {type: boolean}
+    WorkspaceFileWrite:
+      type: object
+      required: [path, content]
+      properties:
+        path: {type: string}
+        content: {type: string}
+    WorkspaceFilePayload:
+      type: object
+      required: [path, relativePath, content, size, updatedAt]
+      properties:
+        path: {type: string}
+        relativePath: {type: string}
+        content: {type: string}
+        size: {type: integer}
+        updatedAt: {type: integer}
+    WorktreeCreateRequest:
+      type: object
+      properties:
+        repoPath: {type: string, description: Defaults to the engine root.}
+        branch: {type: string}
+        copyEnvFiles: {type: boolean}
+        runSetupHook: {type: boolean}
+        setupCommand: {type: string}
+        timeoutSec: {type: integer}
+    WorktreeRemoveRequest:
+      type: object
+      properties:
+        repoPath: {type: string}
+        targetPath: {type: string}
+    GitGuardGrant:
+      type: object
+      required: [id, branch, reason, expiresAt, used]
+      properties:
+        id: {type: string}
+        branch: {type: string}
+        reason: {type: string}
+        expiresAt: {type: integer}
+        used: {type: boolean}
+    GitGuardAuditEntry:
+      type: object
+      required: [id, ts, branch, forcePush, allowed, reason, rule]
+      properties:
+        id: {type: string}
+        ts: {type: integer}
+        branch: {type: string}
+        forcePush: {type: boolean}
+        allowed: {type: boolean}
+        reason: {type: string}
+        rule: {type: string}
+    GitGuardConfig:
+      type: object
+      required: [enabled, protectedBranches, blockForcePush, blockSecretPatterns]
+      properties:
+        enabled: {type: boolean}
+        protectedBranches:
+          type: array
+          items: {type: string}
+        blockForcePush: {type: boolean}
+        blockSecretPatterns: {type: boolean}
+        grants:
+          type: [array, 'null']
+          description: "Null (not []) when empty."
+          items: {$ref: '#/components/schemas/GitGuardGrant'}
+        auditLog:
+          type: [array, 'null']
+          description: "Null (not []) when empty."
+          items: {$ref: '#/components/schemas/GitGuardAuditEntry'}
+        hookInstalled: {type: boolean}
+    GitPushEvalRequest:
+      type: object
+      required: [branch]
+      properties:
+        remote: {type: string}
+        branch: {type: string}
+        forcePush: {type: boolean}
+        diffSample: {type: string}
+    GitGuardDecision:
+      type: object
+      required: [allowed, rule, reason]
+      properties:
+        allowed: {type: boolean}
+        rule: {type: string}
+        reason: {type: string}
+        grantId: {type: string}
+    HookAgentStatus:
+      type: object
+      required: [id, label, configPath, installed, snippet]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        configPath: {type: string}
+        installed: {type: boolean}
+        snippet: {type: string}
+    HooksStatus:
+      type: object
+      required: [executablePath, agents]
+      properties:
+        executablePath: {type: string}
+        agents:
+          type: array
+          items: {$ref: '#/components/schemas/HookAgentStatus'}
+    HookEventPayload:
+      type: object
+      description: Subset of the agent's hook JSON that the engine reads; other fields are ignored.
+      properties:
+        hook_event_name: {type: string}
+        event: {type: string}
+        type: {type: string}
+        notification_type: {type: string}
+        tool_name: {type: string}
+        message: {type: string}
+        session_id: {type: string}
+    HookEventResult:
+      type: object
+      required: [ok]
+      properties:
+        ok: {type: boolean}
+        ignored: {type: boolean, description: Present (true) when the event maps to no state.}
+        applied: {type: boolean}
+        state: {type: string}
+        reason: {type: string}
+    NtfyConfig:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        serverUrl: {type: string}
+        topic: {type: string}
+        token: {type: string, description: Write-only; never returned.}
+        hasToken: {type: boolean}
+        notifyOnNeedsYou: {type: boolean}
+        notifyOnExit: {type: boolean}
+        cooldownSec: {type: integer}
+    NtfyTestResult:
+      type: object
+      required: [ok, status, message]
+      properties:
+        ok: {type: boolean}
+        status: {type: integer}
+        message: {type: string}
+    DesktopWindowInfo:
+      type: object
+      required: [hwnd, title, processName, pid, width, height, minimized, priority]
+      properties:
+        hwnd: {type: string}
+        title: {type: string}
+        processName: {type: string}
+        pid: {type: integer}
+        width: {type: integer}
+        height: {type: integer}
+        minimized: {type: boolean}
+        priority: {type: boolean}
+    JsonRpcRequest:
+      type: object
+      required: [jsonrpc, method]
+      properties:
+        jsonrpc: {type: string, const: '2.0'}
+        id: {type: [string, integer, 'null']}
+        method:
+          type: string
+          description: initialize, ping, tools/list, tools/call or notifications/initialized.
+        params: {type: object, additionalProperties: true}
+    JsonRpcResponse:
+      type: object
+      required: [jsonrpc]
+      properties:
+        jsonrpc: {type: string, const: '2.0'}
+        id: {}
+        result: {}
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: integer}
+            message: {type: string}
+    McpToolDescriptor:
+      type: object
+      required: [name, description, inputSchema]
+      properties:
+        name: {type: string}
+        description: {type: string}
+        inputSchema: {type: object, additionalProperties: true}
+    McpConfig:
+      type: object
+      required: [endpoint, stdioScript, tools, clientSnippet]
+      properties:
+        endpoint: {type: string}
+        stdioScript: {type: string}
+        tools:
+          type: array
+          items: {$ref: '#/components/schemas/McpToolDescriptor'}
+        clientSnippet: {type: object, additionalProperties: true}
+    ACPAdapterInfo:
+      type: object
+      required: [id, label, command, args, available]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        command: {type: string}
+        args:
+          type: array
+          items: {type: string}
+        available: {type: boolean}
+        resolvedPath: {type: string}
+    ACPPermissionOption:
+      type: object
+      required: [optionId, name, kind]
+      properties:
+        optionId: {type: string}
+        name: {type: string}
+        kind: {type: string}
+    ACPPermissionRequest:
+      type: object
+      required: [permissionId, title, options, requestedAt]
+      properties:
+        permissionId: {type: string}
+        title: {type: string}
+        toolName: {type: string}
+        command: {type: string}
+        options:
+          type: array
+          items: {$ref: '#/components/schemas/ACPPermissionOption'}
+        requestedAt: {type: integer}
+    ACPEventEntry:
+      type: object
+      required: [id, kind, text, ts]
+      properties:
+        id: {type: string}
+        kind: {type: string}
+        title: {type: string}
+        text: {type: string}
+        ts: {type: integer}
+    ACPSessionSnapshot:
+      type: object
+      required: [id, adapterId, command, args, cwd, state, stateReason, pid, events, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        adapterId: {type: string}
+        command: {type: string}
+        args:
+          type: array
+          items: {type: string}
+        cwd: {type: string}
+        state: {type: string}
+        stateReason: {type: string}
+        remoteSessionId: {type: string}
+        pid: {type: integer}
+        events:
+          type: array
+          items: {$ref: '#/components/schemas/ACPEventEntry'}
+        pendingPermission: {$ref: '#/components/schemas/ACPPermissionRequest'}
+        createdAt: {type: integer}
+        updatedAt: {type: integer}
+    StartACPSessionRequest:
+      type: object
+      properties:
+        adapterId: {type: string}
+        command: {type: string}
+        args:
+          type: array
+          items: {type: string}
+        cwd: {type: string, description: Defaults to the engine root.}
+        attachCanvasMcp: {type: boolean}
+    BrowserActionRequest:
+      type: object
+      required: [action]
+      properties:
+        mode: {type: string, enum: [auto, bridge, cli, http]}
+        action: {type: string, enum: [snapshot, open, click, fill]}
+        nodeId: {type: string}
+        url: {type: string, description: Must be a loopback URL.}
+        ref: {type: string}
+        value: {type: string}
+    BrowserSnapshotElement:
+      type: object
+      required: [ref, role, name]
+      properties:
+        ref: {type: string}
+        role: {type: string}
+        name: {type: string}
+        href: {type: string}
+        inputType: {type: string}
+    BrowserActionResult:
+      type: object
+      required: [ok, source, elements]
+      properties:
+        ok: {type: boolean}
+        source: {type: string}
+        url: {type: string}
+        title: {type: string}
+        elements:
+          type: array
+          items: {$ref: '#/components/schemas/BrowserSnapshotElement'}
+        rawText: {type: string}
+        message: {type: string}
+    IsolationRuntimeInfo:
+      type: object
+      required: [id, label, isolationLevel, available, enforced, supportsCheckpoint, supportsLiveFork, supportsDiskBranch, notes]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        isolationLevel:
+          type: string
+          enum: [microvm, system-container, oci-container, linux-subsystem, filesystem-only, none]
+        available: {type: boolean}
+        enforced:
+          type: boolean
+          description: True only for runtimes the engine really runs sessions in (docker). The others are declared in the profile and the session still runs on the host.
+        binaryPath: {type: string}
+        supportsCheckpoint: {type: boolean}
+        supportsLiveFork: {type: boolean}
+        supportsDiskBranch: {type: boolean}
+        notes: {type: string}
+    IsolationProfile:
+      type: object
+      required: [id, name, runtime, networkPolicy, readOnlyRoot, gitProxyEnabled, injectVaultSecrets, createdAt]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        runtime: {type: string}
+        image: {type: string}
+        networkPolicy: {type: string, enum: [loopback-only, restricted, host]}
+        readOnlyRoot: {type: boolean}
+        gitProxyEnabled: {type: boolean}
+        injectVaultSecrets: {type: boolean}
+        cpuLimit: {type: number, description: 'CPUs for a docker session (0.1 to 64). Absent or 0 means the default, 2.'}
+        memoryLimitMB: {type: integer, description: 'Memory for a docker session in MiB (64 to 262144). Absent or 0 means the default, 2048.'}
+        pidsLimit: {type: integer, description: 'Process limit for a docker session (16 to 32768). Absent or 0 means the default, 512.'}
+        createdAt: {type: integer}
+    SessionCheckpoint:
+      type: object
+      required: [id, label, summary, createdAt]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        summary: {type: string}
+        gitBranch: {type: string}
+        gitHead: {type: string}
+        lastLines:
+          type: array
+          items: {type: string}
+        createdAt: {type: integer}
+    SessionRecord:
+      type: object
+      required: [id, title, kind, cwd, checkpoints, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        sourceSessionId: {type: string}
+        parentId: {type: string}
+        forkedFromCheckpointId: {type: string}
+        title: {type: string}
+        kind: {type: string, enum: [pty, acp]}
+        cwd: {type: string}
+        branch: {type: string}
+        isolationProfileId: {type: string}
+        llmRoute: {type: string}
+        handoffPrompt: {type: string}
+        checkpoints:
+          type: array
+          items: {$ref: '#/components/schemas/SessionCheckpoint'}
+        createdAt: {type: integer}
+        updatedAt: {type: integer}
+    CheckpointRequest:
+      type: object
+      required: [label]
+      properties:
+        recordId: {type: string}
+        sourceSessionId: {type: string}
+        title: {type: string}
+        kind: {type: string}
+        cwd: {type: string}
+        label: {type: string}
+        summary: {type: string}
+        lastLines:
+          type: array
+          items: {type: string}
+        isolationProfileId: {type: string}
+        llmRoute: {type: string}
+    ForkSessionRequest:
+      type: object
+      required: [createWorktree]
+      properties:
+        checkpointId: {type: string}
+        title: {type: string}
+        createWorktree: {type: boolean}
+        branchName: {type: string}
+    VaultSecretMapping:
+      type: object
+      required: [id, envVar, secretPath, secretKey, enabled]
+      properties:
+        id: {type: string}
+        envVar: {type: string}
+        secretPath: {type: string}
+        secretKey: {type: string}
+        enabled: {type: boolean}
+    OpenBaoConfig:
+      type: object
+      required: [enabled, address, mountPath, mappings]
+      properties:
+        enabled: {type: boolean}
+        address: {type: string}
+        namespace: {type: string}
+        mountPath: {type: string}
+        token: {type: string, description: Write-only; never returned.}
+        hasToken: {type: boolean}
+        mappings:
+          type: [array, 'null']
+          description: "Null until the first save."
+          items: {$ref: '#/components/schemas/VaultSecretMapping'}
+    OpenBaoTestResult:
+      type: object
+      required: [ok, status, resolvedKeys, message]
+      properties:
+        ok: {type: boolean}
+        status: {type: integer}
+        resolvedKeys: {type: integer}
+        message: {type: string}
+    ClientErrorReport:
+      type: object
+      required: [source]
+      properties:
+        message: {type: string}
+        stack: {type: string}
+        source: {type: string, enum: [error, unhandledrejection, boundary]}
+        component: {type: string}
+        url: {type: string}
+        ts: {type: number}
+    BackupInfo:
+      type: object
+      required: [name, createdAt, sizeBytes]
+      properties:
+        name: {type: string}
+        createdAt: {type: integer}
+        sizeBytes: {type: integer}
+    BackupList:
+      type: object
+      required: [backups, dataDir, retentionDays, pendingRestore]
+      properties:
+        backups:
+          type: array
+          items: {$ref: '#/components/schemas/BackupInfo'}
+        dataDir: {type: string}
+        retentionDays: {type: integer}
+        pendingRestore: {type: string, description: Name of the scheduled restore or empty.}
+    BackupRestoreScheduled:
+      type: object
+      required: [ok, restored, safetyBackup, restartRequired, pending]
+      properties:
+        ok: {type: boolean}
+        restored:
+          type: array
+          items: {type: string}
+        safetyBackup: {type: string}
+        restartRequired: {type: boolean}
+        pending: {type: boolean}

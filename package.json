@@ -1,0 +1,146 @@
+{
+  "name": "canvas-infinity",
+  "private": true,
+  "license": "MIT",
+  "version": "2.0.0",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.cjs",
+    "dev:electron": "node scripts/dev-electron.cjs",
+    "app": "electron .",
+    "build:go": "node scripts/build-go.cjs",
+    "build:web": "tsc -b && vite build",
+    "build": "npm run build:web && npm run build:go",
+    "start": "npm run build && ./backend/canvas-engine.exe",
+    "test:go": "cd backend && go test -v ./...",
+    "test:llm": "node --test server/llm-gateway.test.mjs server/llm-masking.test.mjs server/llm-security.test.mjs",
+    "test:wave2": "node --test server/wave2-contracts.test.mjs",
+    "test:wave3": "node --test server/wave3-contracts.test.mjs",
+    "astryx": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs",
+    "doctor": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs doctor",
+    "lint": "oxlint src",
+    "typecheck": "tsc -b",
+    "test:web": "vitest run",
+    "test:node": "node --test server/*.test.mjs electron/*.test.cjs",
+    "test": "npm run test:web && npm run test:node && npm run test:go",
+    "check": "npm run lint && npm run typecheck && npm run test",
+    "pack:win": "npm run build:web && node scripts/build-go.cjs && electron-builder --win --x64 --dir",
+    "dist:win": "npm run build:web && node scripts/build-go.cjs && electron-builder --win --x64 --publish never",
+    "gen:api": "node scripts/gen-api-types.cjs",
+    "check:api": "node scripts/gen-api-types.cjs --check",
+    "loadtest": "node scripts/loadtest.mjs",
+    "loadtest:compare": "node scripts/loadtest-compare.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "0.7.18",
+    "@astryxdesign/core": "0.7.18",
+    "@astryxdesign/theme-gothic": "0.7.18",
+    "@astryxdesign/theme-matcha": "0.7.18",
+    "@astryxdesign/theme-neutral": "0.7.18",
+    "@astryxdesign/theme-stone": "0.7.18",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/theme-one-dark": "^6.1.3",
+    "@heroicons/react": "^2.2.0",
+    "@stylexjs/stylex": "^0.19.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-webgl": "^0.19.0",
+    "@xterm/xterm": "^6.0.0",
+    "@xyflow/react": "^12.12.0",
+    "ajv": "^8.20.0",
+    "clsx": "^2.1.1",
+    "codemirror": "^6.0.2",
+    "electron": "^45.2.0",
+    "electron-builder": "^26.18.0",
+    "json-schema-to-typescript": "^16.0.0",
+    "lucide-react": "^1.87.0",
+    "mermaid": "^12.4.1",
+    "openapi-typescript": "^7.13.0",
+    "oxlint": "^1.89.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.3",
+    "typescript": "~7.0.2",
+    "typescript-legacy": "npm:typescript@^5.9.3",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1",
+    "zustand": "^5.1.0"
+  },
+  "overrides": {
+    "tar": "^8.1.5",
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
+  },
+  "description": "Canvas Infinity",
+  "author": "Canvas Infinity",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jbandrade-dev/Amalgama.git"
+  },
+  "build": {
+    "appId": "dev.canvasinfinity.app",
+    "productName": "Canvas Infinity",
+    "asar": true,
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json",
+      "!electron/**/*.test.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "backend/canvas-engine.exe",
+        "to": "engine/canvas-engine.exe"
+      },
+      {
+        "from": "server",
+        "to": "server",
+        "filter": [
+          "*.mjs",
+          "!*.test.mjs"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "CanvasInfinity-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "jbandrade-dev",
+        "repo": "canvas-infinity",
+        "releaseType": "draft"
+      }
+    ]
+  }
+}

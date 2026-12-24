@@ -1,0 +1,16 @@
+{
+  "id": "opencode",
+  "displayName": "OpenCode",
+  "rules": [
+    {
+      "id": "opencode_native_title",
+      "why": "OpenCode sets its session OSC title to 'OC | <session>'.",
+      "priority": 630,
+      "region": "title",
+      "titleRegex": "(?:^|\\s)OC\\s*\\|",
+      "requiresQuiet": true,
+      "state": "RESTING",
+      "reason": "OpenCode: Ready"
+    }
+  ]
+}

@@ -1,0 +1,300 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://canvas-infinity.local/api/ws-protocol.schema.json",
+  "title": "WsMessage",
+  "description": "Messages on the /ws WebSocket, discriminated by `type`. `ClientMessage` flows browser to engine, `ServerMessage` engine to browser. `openapi.yaml#/components/schemas/X` references are resolved by scripts/api-contract.cjs, so the shapes shared with the REST API have one definition. Besides these JSON frames the engine sends a WebSocket ping every 25 s and drops a client that is silent for 60 s; incoming frames are limited to 256 KiB.",
+  "anyOf": [
+    { "$ref": "#/$defs/ClientMessage" },
+    { "$ref": "#/$defs/ServerMessage" }
+  ],
+  "$defs": {
+    "ClientMessage": {
+      "title": "WsClientMessage",
+      "oneOf": [
+        { "$ref": "#/$defs/SpawnMessage" },
+        { "$ref": "#/$defs/SetLlmRouteMessage" },
+        { "$ref": "#/$defs/InputMessage" },
+        { "$ref": "#/$defs/ApproveAttentionMessage" },
+        { "$ref": "#/$defs/ResizeMessage" },
+        { "$ref": "#/$defs/KillMessage" },
+        { "$ref": "#/$defs/BrowserBridgeResponseMessage" },
+        { "$ref": "#/$defs/PingMessage" }
+      ]
+    },
+    "ServerMessage": {
+      "title": "WsServerMessage",
+      "oneOf": [
+        { "$ref": "#/$defs/InitMessage" },
+        { "$ref": "#/$defs/SpawnedMessage" },
+        { "$ref": "#/$defs/ErrorMessage" },
+        { "$ref": "#/$defs/AckMessage" },
+        { "$ref": "#/$defs/NackMessage" },
+        { "$ref": "#/$defs/PongMessage" },
+        { "$ref": "#/$defs/StatusMessage" },
+        { "$ref": "#/$defs/OutputMessage" },
+        { "$ref": "#/$defs/UrlsMessage" },
+        { "$ref": "#/$defs/ExitMessage" },
+        { "$ref": "#/$defs/CanvasSyncMessage" },
+        { "$ref": "#/$defs/AcpEventMessage" },
+        { "$ref": "#/$defs/BrowserBridgeRequestMessage" }
+      ]
+    },
+
+    "SessionSnapshot": { "$ref": "openapi.yaml#/components/schemas/SessionSnapshot" },
+    "AdvertisedUrl": { "$ref": "openapi.yaml#/components/schemas/AdvertisedUrl" },
+    "ACPSessionSnapshot": { "$ref": "openapi.yaml#/components/schemas/ACPSessionSnapshot" },
+    "ACPEventEntry": { "$ref": "openapi.yaml#/components/schemas/ACPEventEntry" },
+    "BrowserActionResult": { "$ref": "openapi.yaml#/components/schemas/BrowserActionResult" },
+    "BoardsEnvelope": { "$ref": "openapi.yaml#/components/schemas/BoardsEnvelope" },
+
+    "SpawnMessage": {
+      "type": "object",
+      "description": "Create a terminal, or re-attach when `id` already exists. Answered by `spawned` or `error`. Ignored when `id` is empty.",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "const": "spawn" },
+        "requestId": { "type": "string" },
+        "id": { "type": "string", "minLength": 1 },
+        "shell": { "type": "string" },
+        "cwd": { "type": "string" },
+        "cols": { "type": "integer" },
+        "rows": { "type": "integer" },
+        "forceRestart": { "type": "boolean" },
+        "llmRoute": { "type": "string" },
+        "startupCommand": { "type": "string" },
+        "isolationProfileId": { "type": "string" },
+        "injectVaultSecrets": { "type": "boolean" }
+      }
+    },
+    "SetLlmRouteMessage": {
+      "type": "object",
+      "required": ["type", "id", "llmRoute"],
+      "properties": {
+        "type": { "const": "set_llm_route" },
+        "id": { "type": "string" },
+        "llmRoute": { "type": "string" }
+      }
+    },
+    "InputMessage": {
+      "type": "object",
+      "description": "Keystrokes for a terminal. A stale `incarnationId` is answered with `nack`.",
+      "required": ["type", "id", "data"],
+      "properties": {
+        "type": { "const": "input" },
+        "requestId": { "type": "string" },
+        "id": { "type": "string" },
+        "incarnationId": { "type": "string" },
+        "data": { "type": "string" }
+      }
+    },
+    "ApproveAttentionMessage": {
+      "type": "object",
+      "description": "Answer a NEEDS_YOU prompt. Answered by `ack` or `nack` with the same requestId.",
+      "required": ["type", "requestId", "id", "attentionId"],
+      "properties": {
+        "type": { "const": "approve_attention" },
+        "requestId": { "type": "string" },
+        "id": { "type": "string" },
+        "incarnationId": { "type": "string" },
+        "attentionId": { "type": "string" },
+        "data": { "type": "string" }
+      }
+    },
+    "ResizeMessage": {
+      "type": "object",
+      "required": ["type", "id", "cols", "rows"],
+      "properties": {
+        "type": { "const": "resize" },
+        "id": { "type": "string" },
+        "cols": { "type": "integer", "minimum": 1 },
+        "rows": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "KillMessage": {
+      "type": "object",
+      "description": "Close a terminal. The session is dropped at once; the engine does not promise an `exit` frame afterwards.",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "const": "kill" },
+        "id": { "type": "string" }
+      }
+    },
+    "BrowserBridgeResponseMessage": {
+      "type": "object",
+      "description": "Reply to a `browser_bridge_req`. `error` is an empty string on success.",
+      "required": ["type", "requestId"],
+      "properties": {
+        "type": { "const": "browser_bridge_res" },
+        "requestId": { "type": "string", "minLength": 1 },
+        "result": { "$ref": "#/$defs/BrowserActionResult" },
+        "error": { "type": "string" }
+      }
+    },
+    "PingMessage": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "ping" }
+      }
+    },
+
+    "InitMessage": {
+      "type": "object",
+      "description": "Always the first message after the upgrade.",
+      "required": ["type", "sessions"],
+      "properties": {
+        "type": { "const": "init" },
+        "sessions": { "type": "array", "items": { "$ref": "#/$defs/SessionSnapshot" } }
+      }
+    },
+    "SpawnedMessage": {
+      "type": "object",
+      "required": ["type", "created", "session"],
+      "properties": {
+        "type": { "const": "spawned" },
+        "requestId": { "type": "string" },
+        "created": { "type": "boolean" },
+        "session": { "$ref": "#/$defs/SessionSnapshot" },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "recovered": {
+          "type": "boolean",
+          "description": "True when this spawn replayed terminal history saved before an engine restart."
+        },
+        "resumeCommand": {
+          "type": "string",
+          "description": "With recovered: the command that reopens the agent that was running in this terminal, when the engine knows one."
+        }
+      }
+    },
+    "ErrorMessage": {
+      "type": "object",
+      "description": "A spawn failed or was rate limited. `error` is plain text, there is no `code`.",
+      "required": ["type", "error"],
+      "properties": {
+        "type": { "const": "error" },
+        "requestId": { "type": "string" },
+        "id": { "type": "string" },
+        "error": { "type": "string" }
+      }
+    },
+    "AckMessage": {
+      "type": "object",
+      "required": ["type", "requestId", "id", "reason"],
+      "properties": {
+        "type": { "const": "ack" },
+        "requestId": { "type": "string" },
+        "id": { "type": "string" },
+        "reason": { "type": "string" }
+      }
+    },
+    "NackMessage": {
+      "type": "object",
+      "description": "Rejects an `input` (reason `stale_incarnation` or a write error) or an `approve_attention`.",
+      "required": ["type", "requestId", "id", "reason"],
+      "properties": {
+        "type": { "const": "nack" },
+        "requestId": { "type": "string" },
+        "id": { "type": "string" },
+        "reason": { "type": "string" }
+      }
+    },
+    "PongMessage": {
+      "type": "object",
+      "required": ["type", "ts"],
+      "properties": {
+        "type": { "const": "pong" },
+        "ts": { "type": "integer", "description": "Unix milliseconds." }
+      }
+    },
+    "StatusMessage": {
+      "type": "object",
+      "description": "State change of a terminal. The final one for an exited process has `exitCode` and no `lastLines` or `pid`.",
+      "required": ["type", "id", "incarnationId", "state", "reason", "lifecycle", "evidenceSource", "evidenceUpdatedAt", "lastOutputAt"],
+      "properties": {
+        "type": { "const": "status" },
+        "id": { "type": "string" },
+        "incarnationId": { "type": "string" },
+        "state": { "type": "string", "description": "WORKING, RESTING, NEEDS_YOU or EXITED." },
+        "reason": { "type": "string" },
+        "lifecycle": { "enum": ["running", "exited"] },
+        "evidenceSource": { "type": "string" },
+        "evidenceUpdatedAt": { "type": "integer" },
+        "lastOutputAt": { "type": "integer" },
+        "lastLines": { "type": "array", "items": { "type": "string" } },
+        "pid": { "type": "integer" },
+        "attentionId": { "type": "string" },
+        "title": { "type": "string" },
+        "agent": { "type": "string" },
+        "exitCode": { "type": "integer" }
+      }
+    },
+    "OutputMessage": {
+      "type": "object",
+      "description": "Terminal output, batched.",
+      "required": ["type", "id", "data", "lastLines"],
+      "properties": {
+        "type": { "const": "output" },
+        "id": { "type": "string" },
+        "data": { "type": "string" },
+        "lastLines": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "UrlsMessage": {
+      "type": "object",
+      "description": "Localhost URLs the terminal printed.",
+      "required": ["type", "id", "urls"],
+      "properties": {
+        "type": { "const": "urls" },
+        "id": { "type": "string" },
+        "urls": { "type": "array", "items": { "$ref": "#/$defs/AdvertisedUrl" } }
+      }
+    },
+    "ExitMessage": {
+      "type": "object",
+      "required": ["type", "id", "exitCode"],
+      "properties": {
+        "type": { "const": "exit" },
+        "id": { "type": "string" },
+        "incarnationId": { "type": "string" },
+        "exitCode": { "type": "integer" }
+      }
+    },
+    "CanvasSyncMessage": {
+      "type": "object",
+      "description": "An MCP tool changed the boards; the frontend should adopt `state`.",
+      "required": ["type", "reason", "state"],
+      "properties": {
+        "type": { "const": "canvas_sync" },
+        "reason": { "type": "string" },
+        "state": { "$ref": "#/$defs/BoardsEnvelope" }
+      }
+    },
+    "AcpEventMessage": {
+      "type": "object",
+      "required": ["type", "event", "sessionId"],
+      "properties": {
+        "type": { "const": "acp_event" },
+        "event": {
+          "enum": ["session_started", "session_update", "permission_request", "prompt_sent", "turn_complete", "permission_resolved", "session_exited"]
+        },
+        "sessionId": { "type": "string" },
+        "session": { "$ref": "#/$defs/ACPSessionSnapshot" },
+        "entry": { "$ref": "#/$defs/ACPEventEntry" }
+      }
+    },
+    "BrowserBridgeRequestMessage": {
+      "type": "object",
+      "description": "The engine asks the frontend to run a browser action; reply with `browser_bridge_res`.",
+      "required": ["type", "requestId", "action"],
+      "properties": {
+        "type": { "const": "browser_bridge_req" },
+        "requestId": { "type": "string" },
+        "nodeId": { "type": "string" },
+        "action": { "type": "string" },
+        "url": { "type": "string" },
+        "ref": { "type": "string" },
+        "value": { "type": "string" }
+      }
+    }
+  }
+}
